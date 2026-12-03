@@ -131,6 +131,7 @@
   .ss.dst{fill-opacity:.75;animation:pulse .85s ease-in-out infinite alternate}
   @keyframes pulse{from{fill-opacity:.45}to{fill-opacity:.82}}
   .sl{font-family:'IBM Plex Mono',monospace;font-size:7.5px;font-weight:700;fill:#111;text-anchor:middle;dominant-baseline:middle;pointer-events:none;paint-order:stroke;stroke:white;stroke-width:2.5px}
+  .slm{font-family:'IBM Plex Mono',monospace;font-size:8.5px;font-weight:700;fill:#1d5a3b;text-anchor:middle;dominant-baseline:middle;pointer-events:none;paint-order:stroke;stroke:white;stroke-width:3px}
   .slg{font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:700;fill:#143f2a;text-anchor:middle;dominant-baseline:middle;pointer-events:none;paint-order:stroke;stroke:white;stroke-width:3px}
   .sl2{font-family:'IBM Plex Mono',monospace;font-size:5.5px;fill:#222;text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:white;stroke-width:2px}
   .h1-ol{fill:none;stroke:#1d5a3b;stroke-width:2;stroke-dasharray:5,3;pointer-events:none}
@@ -270,7 +271,7 @@
     <h1>Localitzador de plantes</h1>
     <span class="cap-sub">Centre de producció Solsó</span>
   </div>
-  <div class="badge" id="badge">A–G · v5.32</div>
+  <div class="badge" id="badge">A–G · v5.33</div>
 </header>
 <div class="app">
   <div class="sb">
@@ -619,7 +620,7 @@ function carregarCache(){
 }
 carregarCache(); // abans que arribi res de Firebase
 // ── SENSE COBERTURA ──────────────────────────────────────
-const VERSIO_APP='v5.32';
+const VERSIO_APP='v5.33';
 // Canvis fets que Firebase encara no ha confirmat. Es guarden al dispositiu i es tornen a enviar
 // en obrir l'app si es va tancar abans de recuperar la cobertura.
 const PEND_KEY='solso_pendents_v1';
@@ -799,6 +800,24 @@ function dinsPoligon(x,y,pts){
   for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)d=!d;}
   return d;
 }
+// ── SUPERFÍCIES (v5.33) ─────────────────────────────────
+// Àrea real (m²) dels polígons dibuixats: 1 px del plànol = GEO.s m (georeferència de l'ortofoto).
+// Es calcula en viu, així que s'actualitza sola quan s'ajusta la forma d'un sector.
+function m2Pol(pts){return pts?areaPol(pts)*GEO.s*GEO.s:0;}
+function fmtM2(m){return Math.round(m).toLocaleString('ca-ES')+' m²';}
+function fmtHa(m){return (m/10000).toLocaleString('ca-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' ha';}
+function superficies(){
+  const z={};let total=0,zp=0;
+  sectors.forEach(s=>{
+    if(!s.pts)return;const a=m2Pol(s.pts);
+    if(s.id==='ZP'){zp+=a;return;}
+    const lz=(s.id.match(/^([A-Z])-/)||[])[1];if(!lz)return;
+    const gr=grupDe(s)||s.id;
+    const o=z[lz]||(z[lz]={m2:0,n:0,grups:{}});
+    o.m2+=a;o.n++;o.grups[gr]=(o.grups[gr]||0)+a;total+=a;
+  });
+  return {zones:z,total,zp};
+}
 function areaPol(pts){const P=pts.trim().split(/\s+/).map(q=>q.split(',').map(Number));let a=0;for(let i=0,j=P.length-1;i<P.length;j=i++)a+=(P[j][0]+P[i][0])*(P[j][1]-P[i][1]);return Math.abs(a/2);}
 // Sector (el més petit, és a dir, el passadís) on cau el punt
 function sectorEn(x,y){
@@ -925,6 +944,10 @@ function render(){
       const tx=document.createElementNS('http://www.w3.org/2000/svg','text');
       tx.setAttribute('x',x);tx.setAttribute('y',y);tx.setAttribute('class','slg');
       tx.textContent=gr.replace(/^[A-Z]-/,'');g.appendChild(tx);
+      const m=t.ids.reduce((a,id)=>a+m2Pol((sectors.find(x=>x.id===id)||{}).pts),0);
+      const tm=document.createElementNS('http://www.w3.org/2000/svg','text');
+      tm.setAttribute('x',x);tm.setAttribute('y',y+11);tm.setAttribute('class','slm');
+      tm.textContent=fmtM2(m);g.appendChild(tm);
     }
     sv.appendChild(g);
   });
@@ -995,7 +1018,20 @@ function render(){
       sv.appendChild(c);sv.appendChild(cl);
     }
   }
+  dibuixaSupZones(sv);
   dibuixaGeo(sv);
+}
+// Superfície de cada zona sota la seva lletra (A…G)
+function dibuixaSupZones(sv){
+  const sup=superficies().zones;
+  [...sv.querySelectorAll('text')].forEach(t=>{
+    const z=t.textContent;
+    if(!/^[A-G]$/.test(z)||t.getAttribute('font-size')!=='11'||!sup[z])return;
+    const m=document.createElementNS('http://www.w3.org/2000/svg','text');
+    m.setAttribute('x',t.getAttribute('x'));m.setAttribute('y',+t.getAttribute('y')+11);
+    m.setAttribute('class','slm');m.setAttribute('text-anchor','middle');
+    m.textContent=fmtM2(sup[z].m2);sv.appendChild(m);
+  });
 }
 
 // ── AJUSTAR LA FORMA D'UN SECTOR (mode 'a') ──────────────
@@ -1476,7 +1512,7 @@ function obrirGrup(gr){
   grupObert=gr;sa=null;tancarPop();render();
   const ids=sectors.filter(s=>grupDe(s)===gr).map(s=>s.id);
   centraEn(ids);
-  if(mode==='v') document.getElementById('iz').innerHTML=`📂 <strong>${esc(nomGrup(gr))}</strong>: ${ids.length} passadissos — clica'n un per veure'n el contingut `+
+  if(mode==='v') document.getElementById('iz').innerHTML=`📂 <strong>${esc(nomGrup(gr))}</strong>: ${ids.length} passadissos · ${fmtM2(ids.reduce((a,id)=>a+m2Pol((sectors.find(x=>x.id===id)||{}).pts),0))} — clica'n un per veure'n el contingut `+
     `<button class="bs" style="padding:2px 8px;margin-left:6px" onclick="tancarGrup()">✕ Tanca</button>`;
 }
 function tancarGrup(){
@@ -1524,6 +1560,7 @@ function omplirPop(id){
     <div style="margin-top:4px;font-size:.77rem;color:var(--verd);font-weight:600">${esc(l.unitats)} ut.</div></div>`).join('');
   html+=stockAquiItems.map(it=>htmlStockItem(id,it)).join('');
   if(!ls.length && !stockAquiItems.length) html='<div class="buit">🌱 Sector buit</div>';
+  if(s.pts) html=`<div style="font-size:.7rem;color:var(--gm);margin-bottom:6px">📐 Superfície: <strong style="color:var(--verd)">${fmtM2(m2Pol(s.pts))}</strong></div>`+html;
   const teCont = ls.length>0 || stockAquiItems.length>0;
   document.getElementById('pb').innerHTML=html;
   // Botó reassignar al footer del popup
@@ -2053,6 +2090,25 @@ function actualitzarResum(){
     <div class="rcc"><div class="xf">${ts}/${sectors.length}</div><div class="et">Sectors ocupats</div></div>
     <div class="rcc"><div class="xf">${pend.toLocaleString()}</div><div class="et">Ut. sense ubicar</div></div>`;
   let html='';
+  // Superfície de cultiu per zona i sector
+  const sup=superficies();
+  html+=`<div style="background:#eaf6ee;border:1px solid #00a335;border-radius:6px;padding:9px 11px;margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
+      <strong style="font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:#1d5a3b">📐 Superfície de cultiu</strong>
+      <span style="font-family:'IBM Plex Mono',monospace;font-weight:600;color:#1d5a3b;font-size:.85rem">${fmtHa(sup.total)}</span>
+    </div>`+
+    Object.keys(sup.zones).sort().map(z=>{
+      const o=sup.zones[z],gs=Object.keys(o.grups).sort((a,b)=>a.localeCompare(b,'ca',{numeric:true}));
+      const det=gs.length>1?`<div style="font-size:.66rem;color:#4a4a4a;margin:1px 0 3px 12px">${gs.map(g=>`${esc(g.replace(/^[A-Z]-/,''))}: ${fmtM2(o.grups[g])}`).join(' · ')}</div>`:'';
+      return `<div style="display:flex;justify-content:space-between;font-size:.76rem;padding:2px 0;cursor:pointer" onclick="obrirEnllac(${jsq(z)})">
+        <span><strong>${z}</strong> <span style="color:#777;font-size:.68rem">${o.n} pass.</span></span>
+        <span style="font-family:'IBM Plex Mono',monospace">${fmtM2(o.m2)}</span></div>${det}`;
+    }).join('')+
+    `<div style="display:flex;justify-content:space-between;font-size:.76rem;border-top:1px solid #b9dcc4;margin-top:4px;padding-top:4px;font-weight:600">
+      <span>Total</span><span style="font-family:'IBM Plex Mono',monospace">${fmtM2(sup.total)}</span></div>`+
+    (sup.zp?`<div style="display:flex;justify-content:space-between;font-size:.68rem;color:#777;margin-top:2px"><span>Zona de plantació (no inclosa)</span><span style="font-family:'IBM Plex Mono',monospace">${fmtM2(sup.zp)}</span></div>`:'')+
+    `<div style="font-size:.62rem;color:#777;margin-top:5px;line-height:1.4">Calculat dels passadissos dibuixats sobre l'ortofoto (±3–5 %). No inclou camins entre sectors.</div>
+  </div>`;
   // Assignacions que ja no quadren amb el stock (després d'importar un CSV, per exemple)
   const inc=[];
   Object.keys(stockAsignacions).forEach(nom=>{
